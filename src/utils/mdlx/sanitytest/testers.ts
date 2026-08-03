@@ -21,7 +21,7 @@ import testTracks from './tracks';
 export function testHeader(data: SanityTestData): void {
   const version = data.model.version;
 
-  if (version !== 800 && version !== 900 && version !== 1000) {
+  if (version !== 800 && version !== 900 && version !== 1000 && version !== 1100 && version !== 1200) {
     data.addWarning(`Unknown version: ${version}`);
   }
 
@@ -156,7 +156,7 @@ export function testGeoset(data: SanityTestData, geoset: Geoset, index: number):
   const material = testAndGetReference(data, data.model.materials, geoset.materialId, 'material');
   let isHd = false;
 
-  if (material && material.shader === 'Shader_HD_DefaultUnit') {
+  if (material && (material.shader === 'Shader_HD_DefaultUnit' || material.layers.some((layer) => layer.shaderTypeId === 1))) {
     isHd = true;
   }
 

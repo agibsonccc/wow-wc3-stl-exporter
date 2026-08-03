@@ -10,6 +10,7 @@ uniform sampler2D u_emissiveMap;
 uniform sampler2D u_teamColorMap;
 uniform sampler2D u_environmentMap;
 uniform float u_filterMode;
+uniform bool u_normalsMapIsLuminanceAlpha;
 
 // uniform sampler2D u_lutMap;
 // uniform sampler2D u_envDiffuseMap;
@@ -27,9 +28,28 @@ varying vec3 v_tangent;
 #endif
 
 vec3 decodeNormal() {
-  vec2 xy = texture2D(u_normalsMap, v_uv).xy * 2.0 - 1.0;
-  
-  return vec3(xy, sqrt(1.0 - dot(xy, xy)));
+  vec4 packedNormal = texture2D(u_normalsMap, v_uv);
+  // RGBA maps expose source R/G directly. Decoded BC5 uses WebGL 1's
+  // LUMINANCE_ALPHA fallback, where source R is sampled from R and G from A.
+  vec2 encodedXY = u_normalsMapIsLuminanceAlpha ? packedNormal.ra : packedNormal.rg;
+  // Authored Warcraft TANG frames already carry the DirectX green-axis
+  // convention in their bitangent handedness, so the live shader keeps G's
+  // sign. The image-space STL solve flips G separately because it has no TBN.
+  vec2 xy = encodedXY * 2.0 - 1.0;
+
+  // BC5 interpolation can put the reconstructed XY vector microscopically
+  // outside the unit circle. Clamp before sqrt to avoid NaNs/black fragments.
+  float z = sqrt(max(1.0 - dot(xy, xy), 0.0));
+
+  return normalize(vec3(xy, z));
+}
+
+vec3 sRGBToLinear(vec3 color) {
+  return pow(max(color, vec3(0.0)), vec3(2.2));
+}
+
+vec3 linearToSRGB(vec3 color) {
+  return pow(max(color, vec3(0.0)), vec3(1.0 / 2.2));
 }
 
 const vec2 invAtan = vec2(0.1591, 0.3183);
@@ -216,6 +236,22 @@ void onlyNormalMap() {
   gl_FragColor = vec4(decodeNormal(), 1.0);
 }
 
+void onlyReliefEvidence() {
+  // Honor the material's cutout without using any of its color. Fixed lights
+  // in tangent space make the authored normal-map slopes readable as neutral
+  // grooves and bevels while deliberately making no claim about absolute
+  // height or whether an enclosed region is raised or recessed.
+  vec4 baseColor = getDiffuseColor();
+  vec3 normal = decodeNormal();
+  vec3 keyLight = normalize(vec3(-0.45, 0.55, 0.70));
+  vec3 fillLight = normalize(vec3(0.60, -0.25, 0.76));
+  float shade = 0.18
+    + 0.58 * max(dot(normal, keyLight), 0.0)
+    + 0.24 * max(dot(normal, fillLight), 0.0);
+
+  gl_FragColor = vec4(vec3(clamp(shade, 0.0, 1.0)), baseColor.a * v_layerAlpha);
+}
+
 void onlyOcclusion() {
   gl_FragColor = vec4(getOrmColor().rrr, 1.0);
 }
@@ -256,17 +292,20 @@ void lambert() {
   vec4 orm = getOrmColor();
   vec3 emissive = getEmissiveColor();
   vec3 tc = getTeamColor();
-  float aoFactor = orm.r;
   float tcFactor = orm.a;
-  float lambertFactor = clamp(dot(normal, v_lightDir), 0.0, 1.0);
-  vec3 color = baseColor.rgb;
+  // Reforged preview renderers use half-Lambert lighting for HD models. It
+  // preserves the diffuse palette on surfaces facing across the light instead
+  // of crushing them to the old shader's 10% floor. The ORM red channel is not
+  // an extra diffuse multiplier; roughness and metalness live in G/B.
+  float lambertFactor = clamp(dot(normal, v_lightDir) * 0.5 + 0.5, 0.0, 1.0);
+  vec3 color = sRGBToLinear(baseColor.rgb);
 
-  color *= (1.0 - tcFactor) + tc * tcFactor;
+  color *= (1.0 - tcFactor) + sRGBToLinear(tc) * tcFactor;
 
-  color *= clamp(lambertFactor * aoFactor + 0.1, 0.0, 1.0);
-  color += emissive;
+  color *= lambertFactor;
+  color += sRGBToLinear(emissive);
 
-  gl_FragColor = vec4(color, baseColor.a);
+  gl_FragColor = vec4(linearToSRGB(color), baseColor.a * v_layerAlpha);
 }
 
 void main() {
@@ -274,6 +313,8 @@ void main() {
   onlyDiffuse();
   #elif defined(ONLY_NORMAL_MAP)
   onlyNormalMap();
+  #elif defined(ONLY_RELIEF_EVIDENCE)
+  onlyReliefEvidence();
   #elif defined(ONLY_OCCLUSION)
   onlyOcclusion();
   #elif defined(ONLY_ROUGHNESS)

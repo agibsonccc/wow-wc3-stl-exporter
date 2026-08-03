@@ -13,6 +13,7 @@ export enum DebugRenderMode {
   None,
   Diffuse,
   NormalMap,
+  ReliefEvidence,
   Occlusion,
   Roughness,
   Metallic,

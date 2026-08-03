@@ -11,7 +11,7 @@ body {
     width: 100%;
     height: 100vh;
     grid-template-rows: auto 1fr;
-    grid-template-columns: 200px 0.9fr 1.1fr;
+    grid-template-columns: 330px minmax(260px, 0.85fr) minmax(420px, 1.15fr);
     grid-template-areas: "tests-header results-header viewer-and-mdl-header" "tests results viewer-and-mdl";
     padding: 5px;
     grid-gap: 5px;
@@ -65,12 +65,198 @@ h1 {
 
 .tests-body {
     grid-area: tests;
-    display: grid;
-    grid-template-rows: auto 1fr;
-    grid-auto-columns: 1fr;
-    grid-template-areas: "search-tests" "tests";
+    display: flex;
+    flex-direction: column;
     grid-gap: 5px;
     box-sizing: border-box;
+}
+
+.aow-browser-host {
+    flex: 1 1 auto;
+    min-height: 0;
+}
+
+.aow-browser {
+    display: flex;
+    height: 100%;
+    min-height: 0;
+    flex-direction: column;
+    gap: 5px;
+    box-sizing: border-box;
+    padding: 7px;
+    background: #202020;
+    border: 1px solid #303030;
+}
+
+.aow-browser-title,
+.loaded-tests h2 {
+    margin: 0;
+    color: #eadcae;
+    font-size: 14px;
+}
+
+.aow-browser-controls {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    gap: 5px;
+}
+
+.aow-browser-control {
+    display: flex;
+    min-width: 0;
+    flex-direction: column;
+    gap: 2px;
+    color: #aaa087;
+    font-size: 11px;
+}
+
+.aow-browser-search-control {
+    grid-column: 1 / -1;
+}
+
+.aow-browser-portrait-control {
+    flex-direction: row;
+    align-items: center;
+}
+
+.aow-browser input,
+.aow-browser select,
+.aow-browser button,
+.loaded-tests input {
+    min-width: 0;
+    box-sizing: border-box;
+    color: #ded4b8;
+    background: #111;
+    border: 1px solid #4a4a4a;
+    font: inherit;
+}
+
+.aow-browser input,
+.aow-browser select,
+.loaded-tests input {
+    width: 100%;
+    padding: 4px 5px;
+}
+
+.aow-browser button {
+    padding: 4px 6px;
+    cursor: pointer;
+}
+
+.aow-browser button:hover,
+.aow-browser button:focus-visible {
+    color: #fff3c9;
+    background: #2b2922;
+    border-color: #8c7d55;
+}
+
+.aow-browser button:disabled,
+.aow-browser select:disabled,
+.aow-browser input:disabled {
+    cursor: wait;
+    opacity: 0.55;
+}
+
+.aow-browser-refresh {
+    align-self: end;
+}
+
+.aow-browser-status {
+    color: #aaa087;
+    font-size: 11px;
+}
+
+.aow-browser-error {
+    padding: 5px;
+    background: #2a1111;
+    border: 1px solid #641e1e;
+    font-size: 11px;
+}
+
+.aow-browser-results {
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow: auto;
+    padding-right: 3px;
+}
+
+.aow-browser-race {
+    margin: 0 0 9px;
+}
+
+.aow-browser-race h3 {
+    position: sticky;
+    top: 0;
+    z-index: 1;
+    margin: 0 0 3px;
+    padding: 4px 5px;
+    color: #f0dfad;
+    background: #151515;
+    border-left: 3px solid #6f0d10;
+    font-size: 13px;
+}
+
+.aow-browser-component {
+    margin: 0 0 5px 6px;
+}
+
+.aow-browser-component h4 {
+    margin: 0 0 2px;
+    color: #b9ad8e;
+    font-size: 11px;
+    font-weight: normal;
+}
+
+.aow-browser-models {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+}
+
+.aow-browser-model {
+    width: 100%;
+    overflow: hidden;
+    text-align: left;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.aow-browser-model.selected {
+    color: #fff0bd;
+    background: #401c1c;
+    border-color: #a84343;
+    border-left-width: 4px;
+}
+
+.aow-browser-empty {
+    padding: 12px 5px;
+    color: #aaa087;
+    text-align: center;
+}
+
+.loaded-tests {
+    display: grid;
+    height: 145px;
+    min-height: 95px;
+    flex: 0 1 145px;
+    grid-template-rows: auto auto minmax(0, 1fr);
+    gap: 4px;
+}
+
+.loaded-tests-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+}
+
+.loaded-tests-count {
+    min-width: 1.5em;
+    padding: 1px 4px;
+    color: #b9ad8e;
+    background: #202020;
+    border-radius: 8px;
+    text-align: center;
+    font-size: 11px;
 }
 
 .tests {
@@ -78,6 +264,12 @@ h1 {
     overflow-x: hidden;
     overflow-wrap: break-word;
     background-color: #202020;
+}
+
+@media (max-width: 1100px) {
+    .client {
+        grid-template-columns: 300px minmax(220px, 0.75fr) minmax(360px, 1.25fr);
+    }
 }
 
 .results-header {
@@ -158,6 +350,110 @@ h1 {
 
 .controls {
     pointer-events: all;
+}
+
+.frame-slider {
+    width: min(220px, 30vw);
+}
+
+.frame-export-status {
+    max-width: 135px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.frame-tools-row {
+    position: relative;
+    align-items: center;
+    flex-wrap: nowrap;
+}
+
+.stl-options {
+    position: relative;
+}
+
+.stl-options>summary,
+.stl-asset-overview>summary {
+    cursor: pointer;
+    user-select: none;
+}
+
+.stl-panel {
+    position: absolute;
+    left: 0;
+    top: calc(100% + 4px);
+    width: min(390px, calc(100vw - 20px));
+    max-height: min(60vh, 460px);
+    overflow: auto;
+    box-sizing: border-box;
+    padding: 10px;
+    color: #d8cba7;
+    background: #151515;
+    border: 1px solid #555;
+    box-shadow: 0 5px 18px rgb(0 0 0 / 65%);
+    z-index: 3;
+    pointer-events: all;
+}
+
+.stl-panel h2 {
+    margin: 0 0 8px;
+    font-size: 15px;
+}
+
+.stl-option-row {
+    display: grid;
+    grid-template-columns: 120px minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 8px;
+    margin: 5px 0;
+}
+
+.stl-option-row select,
+.stl-option-row input[type="range"] {
+    min-width: 0;
+    width: 100%;
+}
+
+.stl-detail-options {
+    margin: 7px 0;
+    padding: 5px 0;
+    border-top: 1px solid #333;
+    border-bottom: 1px solid #333;
+}
+
+.stl-evidence-note {
+    margin: 2px 0 9px 128px;
+    color: #b8ad91;
+    font-size: 11px;
+    line-height: 1.35;
+}
+
+.stl-output-estimate {
+    grid-column: 2 / 4;
+}
+
+.stl-asset-overview {
+    margin-top: 9px;
+    padding-top: 7px;
+    border-top: 1px solid #333;
+}
+
+.stl-asset-overview pre {
+    max-height: 220px;
+    margin-top: 7px;
+    padding: 7px;
+    overflow: auto;
+    color: #c9c9c9;
+    background: #202020;
+    border: 1px solid #333;
+    font-size: 12px;
+}
+
+.stl-contract {
+    margin-top: 8px;
+    color: #999;
+    font-size: 11px;
 }
 
 .console {

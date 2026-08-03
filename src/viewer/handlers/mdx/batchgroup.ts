@@ -116,6 +116,11 @@ export default class BatchGroup {
           const actualTeamColorTexture = instance.resolveTexture(teamColorTexture, teamColorId);
           const actualEnvironmentMapTexture = instance.resolveTexture(environmentMapTexture, environmentMapId);
 
+          gl.uniform1i(
+            uniforms['u_normalsMapIsLuminanceAlpha'],
+            actualNormalsTexture && actualNormalsTexture.rgChannelsInLuminanceAlpha ? 1 : 0,
+          );
+
           webgl.bindTextureAndWrap(actualDiffuseTexture, 0, diffuseTexture.wrapS, diffuseTexture.wrapT);
           webgl.bindTextureAndWrap(actualNormalsTexture, 1, normalsTexture.wrapS, normalsTexture.wrapT);
           webgl.bindTextureAndWrap(actualOrmTexture, 2, ormTexture.wrapS, ormTexture.wrapT);

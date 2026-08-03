@@ -41,6 +41,9 @@ export default class DdsTexture extends Texture {
     this.width = image.width;
     this.height = image.height;
     this.webglResource = id;
+    // WebGL 1 has no portable two-channel RG upload. Decoded BC5 therefore
+    // uses LUMINANCE_ALPHA: source R is sampled from R and source G from A.
+    this.rgChannelsInLuminanceAlpha = format === FOURCC_ATI2;
 
     gl.bindTexture(gl.TEXTURE_2D, id);
 

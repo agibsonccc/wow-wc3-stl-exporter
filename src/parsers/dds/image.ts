@@ -61,8 +61,6 @@ export class DdsImage {
         } else {
           throw new Error(`Unsupported DXGI format: ${dxgiFormat}`);
         }
-
-        console.log(extendedHeader);
       } else {
         throw new Error(`Unsupported FourCC: ${base256ToString(fourCC)}`);
       }

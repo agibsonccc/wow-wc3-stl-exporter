@@ -116,7 +116,7 @@ function rgColors(out: Uint8Array, color0: number, color1: number): void {
     out[4] = (2 * color0 + 3 * color1) / 5;
     out[5] = (1 * color0 + 4 * color1) / 5;
     out[6] = 0;
-    out[7] = 1;
+    out[7] = 255;
   }
 }
 
@@ -299,8 +299,8 @@ export function decodeRgtc(src: Uint8Array, width: number, height: number): Uint
             const dstOffset = dstI + column * 2;
             const shifts = 3 * (rowOffset + column);
 
-            dst[dstOffset + 1] = red[(redbits >> shifts) & 7];
-            dst[dstOffset + 2] = green[(greenbits >> shifts) & 7];
+            dst[dstOffset + 0] = red[(redbits >> shifts) & 7];
+            dst[dstOffset + 1] = green[(greenbits >> shifts) & 7];
           }
 
           // Next row.

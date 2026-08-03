@@ -278,6 +278,20 @@ export function testReference<T extends MdlxType>(data: SanityTestData, objects:
  * Get all of the texture indices referenced by a layer.
  */
 export function getTextureIds(layer: Layer): number[] {
+  if (layer.textures.length) {
+    const textureIds = [];
+
+    for (const texture of layer.textures) {
+      if (texture.animation) {
+        textureIds.push(...texture.animation.values.map((value) => value[0]));
+      } else {
+        textureIds.push(texture.id);
+      }
+    }
+
+    return unique(textureIds);
+  }
+
   for (const animation of layer.animations) {
     if (animation.name === 'KMTF') {
       return unique(animation.values.map((value) => value[0]));

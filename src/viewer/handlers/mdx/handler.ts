@@ -75,6 +75,7 @@ export default {
     const hdSkinVert = '#define SKIN\n' + hdVert;
     const hdDiffuse = '#define ONLY_DIFFUSE\n' + hdFrag;
     const hdNormalMap = '#define ONLY_NORMAL_MAP\n' + hdFrag;
+    const hdReliefEvidence = '#define ONLY_RELIEF_EVIDENCE\n' + hdFrag;
     const hdOcclusion = '#define ONLY_OCCLUSION\n' + hdFrag;
     const hdRoughness = '#define ONLY_ROUGHNESS\n' + hdFrag;
     const hdMetallic = '#define ONLY_METALLIC\n' + hdFrag;
@@ -111,6 +112,7 @@ export default {
     shaders = [];
     shaders[DebugRenderMode.Diffuse] = webgl.createShader(hdVert, hdDiffuse);
     shaders[DebugRenderMode.NormalMap] = webgl.createShader(hdVert, hdNormalMap);
+    shaders[DebugRenderMode.ReliefEvidence] = webgl.createShader(hdVert, hdReliefEvidence);
     shaders[DebugRenderMode.Occlusion] = webgl.createShader(hdVert, hdOcclusion);
     shaders[DebugRenderMode.Roughness] = webgl.createShader(hdVert, hdRoughness);
     shaders[DebugRenderMode.Metallic] = webgl.createShader(hdVert, hdMetallic);
@@ -124,6 +126,7 @@ export default {
     shaders = [];
     shaders[DebugRenderMode.Diffuse] = webgl.createShader(hdExtendedVert, hdDiffuse);
     shaders[DebugRenderMode.NormalMap] = webgl.createShader(hdExtendedVert, hdNormalMap);
+    shaders[DebugRenderMode.ReliefEvidence] = webgl.createShader(hdExtendedVert, hdReliefEvidence);
     shaders[DebugRenderMode.Occlusion] = webgl.createShader(hdExtendedVert, hdOcclusion);
     shaders[DebugRenderMode.Roughness] = webgl.createShader(hdExtendedVert, hdRoughness);
     shaders[DebugRenderMode.Metallic] = webgl.createShader(hdExtendedVert, hdMetallic);
@@ -137,6 +140,7 @@ export default {
     shaders = [];
     shaders[DebugRenderMode.Diffuse] = webgl.createShader(hdSkinVert, hdDiffuse);
     shaders[DebugRenderMode.NormalMap] = webgl.createShader(hdSkinVert, hdNormalMap);
+    shaders[DebugRenderMode.ReliefEvidence] = webgl.createShader(hdSkinVert, hdReliefEvidence);
     shaders[DebugRenderMode.Occlusion] = webgl.createShader(hdSkinVert, hdOcclusion);
     shaders[DebugRenderMode.Roughness] = webgl.createShader(hdSkinVert, hdRoughness);
     shaders[DebugRenderMode.Metallic] = webgl.createShader(hdSkinVert, hdMetallic);

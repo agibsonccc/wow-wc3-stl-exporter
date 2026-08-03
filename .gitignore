@@ -1,3 +1,6 @@
 node_modules
 dist
 package-lock.json
+local-aow-assets
+viewer-server.log
+__pycache__/

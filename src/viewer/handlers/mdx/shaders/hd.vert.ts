@@ -53,15 +53,16 @@ void main() {
   }
 
   vec3 position_mv = vec3(u_MV * vec4(position, 1));
+  vec3 lightPosition_mv = vec3(u_MV * vec4(u_lightPos, 1));
 
   mat3 mv = mat3(u_MV);
   vec3 t = normalize(mv * tangent);
   vec3 b = normalize(mv * binormal);
   vec3 n = normalize(mv * normal);
 
-  v_eyeVec = normalize(u_eyePos - position_mv);
+  v_eyeVec = normalize(-position_mv);
 
-  vec3 lightDir = normalize(u_lightPos - position_mv);
+  vec3 lightDir = normalize(lightPosition_mv - position_mv);
   v_lightDir = normalize(TBN(lightDir, t, b, n));
   
   v_uv = a_uv;

@@ -14,7 +14,13 @@ export default class AnimatedObject {
 
     while (stream.index < end) {
       const name = stream.readBinary(4);
-      const animation = new animationMap[name][1]();
+      const definition = animationMap[name];
+
+      if (!definition) {
+        throw new Error(`Unknown animation tag "${name}" at MDX byte offset ${stream.index - 4}`);
+      }
+
+      const animation = new definition[1]();
 
       animation.readMdx(stream, name);
 

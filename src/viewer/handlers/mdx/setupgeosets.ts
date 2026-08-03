@@ -3,6 +3,142 @@ import MdxModel from './model';
 import Geoset from './geoset';
 import { SkinningType, Batch } from './batch';
 
+/**
+ * Generate tangent frames for HD geosets that omit the optional TANG chunk.
+ * Warcraft accepts these models, but the viewer's HD shader still needs a
+ * valid tangent basis to read the normal map.
+ */
+export function generateTangents(geoset: MdlxGeoset): Float32Array {
+  const positions = geoset.vertices;
+  const normals = geoset.normals;
+  const uvs = geoset.uvSets[0];
+  const faces = geoset.faces;
+  const vertices = positions.length / 3;
+  const tangents = new Float32Array(vertices * 4);
+  const tangentSums = new Float32Array(vertices * 3);
+  const bitangentSums = new Float32Array(vertices * 3);
+
+  if (uvs && uvs.length === vertices * 2 && geoset.faceTypeGroups[0] === 4) {
+    for (let face = 0; face + 2 < faces.length; face += 3) {
+      const i0 = faces[face];
+      const i1 = faces[face + 1];
+      const i2 = faces[face + 2];
+
+      if (i0 >= vertices || i1 >= vertices || i2 >= vertices) {
+        continue;
+      }
+
+      const p0 = i0 * 3;
+      const p1 = i1 * 3;
+      const p2 = i2 * 3;
+      const uv0 = i0 * 2;
+      const uv1 = i1 * 2;
+      const uv2 = i2 * 2;
+      const e1x = positions[p1] - positions[p0];
+      const e1y = positions[p1 + 1] - positions[p0 + 1];
+      const e1z = positions[p1 + 2] - positions[p0 + 2];
+      const e2x = positions[p2] - positions[p0];
+      const e2y = positions[p2 + 1] - positions[p0 + 1];
+      const e2z = positions[p2 + 2] - positions[p0 + 2];
+      const du1 = uvs[uv1] - uvs[uv0];
+      const dv1 = uvs[uv1 + 1] - uvs[uv0 + 1];
+      const du2 = uvs[uv2] - uvs[uv0];
+      const dv2 = uvs[uv2 + 1] - uvs[uv0 + 1];
+      const determinant = du1 * dv2 - dv1 * du2;
+
+      if (Math.abs(determinant) < 1e-8) {
+        continue;
+      }
+
+      const inverse = 1 / determinant;
+      const tx = (e1x * dv2 - e2x * dv1) * inverse;
+      const ty = (e1y * dv2 - e2y * dv1) * inverse;
+      const tz = (e1z * dv2 - e2z * dv1) * inverse;
+      const bx = (e2x * du1 - e1x * du2) * inverse;
+      const by = (e2y * du1 - e1y * du2) * inverse;
+      const bz = (e2z * du1 - e1z * du2) * inverse;
+
+      for (const index of [i0, i1, i2]) {
+        const offset = index * 3;
+
+        tangentSums[offset] += tx;
+        tangentSums[offset + 1] += ty;
+        tangentSums[offset + 2] += tz;
+        bitangentSums[offset] += bx;
+        bitangentSums[offset + 1] += by;
+        bitangentSums[offset + 2] += bz;
+      }
+    }
+  }
+
+  for (let vertex = 0; vertex < vertices; vertex++) {
+    const normalOffset = vertex * 3;
+    const tangentOffset = vertex * 4;
+    let nx = normals[normalOffset];
+    let ny = normals[normalOffset + 1];
+    let nz = normals[normalOffset + 2];
+    const normalLength = Math.hypot(nx, ny, nz);
+
+    if (normalLength > 1e-8) {
+      nx /= normalLength;
+      ny /= normalLength;
+      nz /= normalLength;
+    } else {
+      nx = 0;
+      ny = 0;
+      nz = 1;
+    }
+
+    let tx = tangentSums[normalOffset];
+    let ty = tangentSums[normalOffset + 1];
+    let tz = tangentSums[normalOffset + 2];
+    const tangentDotNormal = tx * nx + ty * ny + tz * nz;
+
+    tx -= nx * tangentDotNormal;
+    ty -= ny * tangentDotNormal;
+    tz -= nz * tangentDotNormal;
+
+    let tangentLength = Math.hypot(tx, ty, tz);
+
+    if (tangentLength < 1e-8) {
+      // Choose an axis that is not parallel to the normal.
+      if (Math.abs(nz) < 0.999) {
+        tx = -ny;
+        ty = nx;
+        tz = 0;
+      } else {
+        tx = 0;
+        ty = -nz;
+        tz = ny;
+      }
+
+      tangentLength = Math.hypot(tx, ty, tz);
+    }
+
+    tx /= tangentLength;
+    ty /= tangentLength;
+    tz /= tangentLength;
+
+    const bx = bitangentSums[normalOffset];
+    const by = bitangentSums[normalOffset + 1];
+    const bz = bitangentSums[normalOffset + 2];
+    const crossX = ny * tz - nz * ty;
+    const crossY = nz * tx - nx * tz;
+    const crossZ = nx * ty - ny * tx;
+    // Authored Warcraft TANG chunks use the opposite of the conventional
+    // dP/dv bitangent. Match that convention so generated frames and stored
+    // frames decode the same DirectX-style green normal channel.
+    const handedness = crossX * bx + crossY * by + crossZ * bz < 0 ? 1 : -1;
+
+    tangents[tangentOffset] = tx;
+    tangents[tangentOffset + 1] = ty;
+    tangents[tangentOffset + 2] = tz;
+    tangents[tangentOffset + 3] = handedness;
+  }
+
+  return tangents;
+}
+
 export default function setupGeosets(model: MdxModel, geosets: MdlxGeoset[]): void {
   if (geosets.length > 0) {
     const gl = model.viewer.gl;
@@ -13,6 +149,15 @@ export default function setupGeosets(model: MdxModel, geosets: MdlxGeoset[]): vo
     let skinBytes = 0;
     let faceBytes = 0;
     const skinTypes: SkinningType[] = [];
+
+    for (const geoset of geosets) {
+      const vertices = geoset.vertices.length / 3;
+      const material = model.materials[geoset.materialId];
+
+      if (material && material.isHd && geoset.tangents.length !== vertices * 4) {
+        geoset.tangents = generateTangents(geoset);
+      }
+    }
 
     for (let i = 0, l = geosets.length; i < l; i++) {
       const geoset = geosets[i];
