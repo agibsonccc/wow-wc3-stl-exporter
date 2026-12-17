@@ -19,12 +19,16 @@ export default class Light extends GenericObject {
   intensity = 0;
   ambientColor = new Float32Array(3);
   ambientIntensity = 0;
+  /**
+   * @since 1200
+   */
+  shadowIntensity = 0.4;
 
   constructor() {
     super(0x200);
   }
 
-  override readMdx(stream: BinaryStream): void {
+  override readMdx(stream: BinaryStream, version = 800): void {
     const start = stream.index;
     const size = stream.readUint32();
 
@@ -37,11 +41,15 @@ export default class Light extends GenericObject {
     stream.readFloat32Array(this.ambientColor);
     this.ambientIntensity = stream.readFloat32();
 
+    if (version >= 1200) {
+      this.shadowIntensity = stream.readFloat32();
+    }
+
     this.readAnimations(stream, size - (stream.index - start));
   }
 
-  override writeMdx(stream: BinaryStream): void {
-    stream.writeUint32(this.getByteLength());
+  override writeMdx(stream: BinaryStream, version = 800): void {
+    stream.writeUint32(this.getByteLength(version));
 
     super.writeMdx(stream);
 
@@ -51,6 +59,10 @@ export default class Light extends GenericObject {
     stream.writeFloat32(this.intensity);
     stream.writeFloat32Array(this.ambientColor);
     stream.writeFloat32(this.ambientIntensity);
+
+    if (version >= 1200) {
+      stream.writeFloat32(this.shadowIntensity);
+    }
 
     this.writeNonGenericAnimationChunks(stream);
   }
@@ -87,6 +99,8 @@ export default class Light extends GenericObject {
         stream.readColor(this.ambientColor);
       } else if (token === 'AmbColor') {
         this.readAnimation(stream, 'KLBC');
+      } else if (token === 'ShadowIntensity' || token === 'static ShadowIntensity') {
+        this.shadowIntensity = stream.readFloat();
       } else if (token === 'Visibility') {
         this.readAnimation(stream, 'KLAV');
       } else {
@@ -95,7 +109,7 @@ export default class Light extends GenericObject {
     }
   }
 
-  writeMdl(stream: TokenStream): void {
+  writeMdl(stream: TokenStream, version = 800): void {
     stream.startObjectBlock('Light', this.name);
     this.writeGenericHeader(stream);
 
@@ -131,14 +145,17 @@ export default class Light extends GenericObject {
       stream.writeColor('static AmbColor', this.ambientColor);
     }
 
+    if (version >= 1200 && this.shadowIntensity !== 0.4) {
+      stream.writeNumberAttrib('ShadowIntensity', this.shadowIntensity);
+    }
+
     this.writeAnimation(stream, 'KLAV');
 
     this.writeGenericAnimations(stream);
     stream.endBlock();
   }
 
-  override getByteLength(): number {
-    return 48 + super.getByteLength();
+  override getByteLength(version = 800): number {
+    return 48 + (version >= 1200 ? 4 : 0) + super.getByteLength();
   }
 }
-

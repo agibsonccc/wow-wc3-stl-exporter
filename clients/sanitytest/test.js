@@ -16,6 +16,7 @@ export default class Test {
 
     this.name = name;
     this.shortName = basename(name);
+    this.isMdlx = isMdlx;
     this.parsingError = false;
     this.results = null;
     this.mdl = null;
@@ -49,11 +50,15 @@ export default class Test {
 
     this.results = new TestResults(this.parser);
 
-    if (isMdlx) {
+    this.meta = new TestMeta(this.shortName, this.parsingError, this.results.results, { onclick: () => tester.render(this) });
+  }
+
+  ensureMdl() {
+    if (!this.mdl && this.isMdlx) {
       this.mdl = new MdlView(this.parser);
     }
 
-    this.meta = new TestMeta(this.shortName, this.parsingError, this.results.results, { onclick: () => tester.render(this) });
+    return this.mdl;
   }
 
   show() {

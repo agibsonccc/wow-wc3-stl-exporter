@@ -4,6 +4,7 @@
     "target": "es2017",
     "lib": ["es2020", "dom"],
     "outDir": "./dist/cjs",
+    "rootDir": "./src",
     "moduleResolution": "node",
     "typeRoots": ["./types", "./node_modules/@types"],
     "types": ["node"],
@@ -19,5 +20,6 @@
     "noPropertyAccessFromIndexSignature": true,
     "suppressImplicitAnyIndexErrors": true
   },
-  "exclude": ["clients", "clean.js", "webpack.config.js", "dist"]
+  "include": ["src/**/*", "types/**/*.d.ts"],
+  "exclude": ["clients", "clean.js", "webpack.config.js", "dist", "tests"]
 }

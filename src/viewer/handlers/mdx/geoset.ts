@@ -66,8 +66,12 @@ export default class Geoset {
   }
 
   bindSkin(gl: WebGLRenderingContext, attribs: {[key: string]: number }): void {
-    gl.vertexAttribPointer(attribs['a_bones'], 4, gl.UNSIGNED_BYTE, false, 8, this.skinOffset);
-    gl.vertexAttribPointer(attribs['a_weights'], 4, gl.UNSIGNED_BYTE, true, 8, this.skinOffset + 4);
+    const model = this.model;
+    const skinDataType = model.skinDataType;
+    const bytesPerSkinElement = model.bytesPerSkinElement;
+
+    gl.vertexAttribPointer(attribs['a_bones'], 4, skinDataType, false, 8 * bytesPerSkinElement, this.skinOffset);
+    gl.vertexAttribPointer(attribs['a_weights'], 4, skinDataType, true, 8 * bytesPerSkinElement, this.skinOffset + 4 * bytesPerSkinElement);
   }
 
   bind(shader: Shader, coordId: number): void {

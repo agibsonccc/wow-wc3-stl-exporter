@@ -373,6 +373,120 @@ h1 {
     position: relative;
 }
 
+.stl-queue {
+    position: relative;
+}
+
+.stl-queue>summary {
+    cursor: pointer;
+    user-select: none;
+}
+
+.stl-queue-panel {
+    position: absolute;
+    left: 0;
+    top: calc(100% + 4px);
+    width: min(470px, calc(100vw - 20px));
+    max-height: min(60vh, 460px);
+    overflow: auto;
+    box-sizing: border-box;
+    padding: 10px;
+    color: #d8cba7;
+    background: #151515;
+    border: 1px solid #555;
+    box-shadow: 0 5px 18px rgb(0 0 0 / 65%);
+    z-index: 4;
+    pointer-events: all;
+}
+
+.stl-queue-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    margin-bottom: 8px;
+}
+
+.stl-queue-header h2 {
+    margin: 0;
+    font-size: 15px;
+}
+
+.stl-queue-list {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+}
+
+.stl-queue-empty {
+    padding: 10px;
+    color: #999;
+    text-align: center;
+}
+
+.stl-queue-job {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 8px;
+    padding: 7px;
+    background: #202020;
+    border: 1px solid #3a3a3a;
+    border-left: 3px solid #666;
+}
+
+.stl-queue-job-actions {
+    display: flex;
+    gap: 5px;
+}
+
+.stl-queue-job.processing {
+    border-left-color: #4ea4d8;
+}
+
+.stl-queue-job.completed {
+    border-left-color: #62a86f;
+}
+
+.stl-queue-job.failed {
+    border-left-color: #d65f5f;
+}
+
+.stl-queue-job-body,
+.stl-queue-job-name,
+.stl-queue-job-settings,
+.stl-queue-job-status {
+    min-width: 0;
+}
+
+.stl-queue-job-name,
+.stl-queue-job-settings,
+.stl-queue-job-status {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.stl-queue-job-name {
+    color: #eee2bd;
+    font-weight: bold;
+}
+
+.stl-queue-job-settings,
+.stl-queue-job-status {
+    margin-top: 2px;
+    color: #aaa;
+    font-size: 11px;
+}
+
+.stl-queue-job.failed .stl-queue-job-status {
+    color: #ee8a8a;
+}
+
+.stl-queue-job.completed .stl-queue-job-status {
+    color: #8fc898;
+}
+
 .stl-options>summary,
 .stl-asset-overview>summary {
     cursor: pointer;

@@ -9,6 +9,7 @@ import hashlib
 import json
 import mimetypes
 import os
+import re
 import shutil
 import threading
 import time
@@ -19,9 +20,8 @@ from urllib.parse import parse_qs, quote, urlsplit
 
 
 PROJECT_ROOT = Path(__file__).resolve().parent
-DEFAULT_WC3_ROOT = Path(
-    "/var/home/bazzite/Faugus/default/drive_c/Program Files (x86)/Warcraft III/_retail_"
-)
+BASE_UNIT_CATALOG_PATH = PROJECT_ROOT / "catalogs" / "warcraft3-base-unit-models.json"
+WARCRAFT_ROOT_ENVIRONMENT_VARIABLE = "WARCRAFT_III_ROOT"
 ALLOWED_ASSET_EXTENSIONS = {
     ".blp",
     ".dds",
@@ -75,30 +75,52 @@ CATALOG_CONTAINER_DIRECTORIES = {
     "csw",
     "warcraft iii re-reforged assets",
 }
+BASE_UNIT_GROUP_LABELS = {
+    "creeps": "Creeps",
+    "critters": "Critters",
+    "demon": "Demon",
+    "human": "Human",
+    "naga": "Naga",
+    "nightelf": "Night Elf",
+    "orc": "Orc",
+    "other": "Other",
+    "undead": "Undead",
+}
 ALLOWED_STATIC_PATHS = {
     "/clients/sanitytest",
     "/clients/sanitytest/",
     "/clients/sanitytest/index.css",
     "/clients/sanitytest/index.html",
     "/dist/clients/sanitytest.min.js",
+    "/dist/clients/sanitytest-stl-worker.min.js",
     "/local-aow-assets/amani-ballista/amani_ballista.mdx",
     "/local-aow-assets/amani-ballista/amani_ballista_diffuse.dds",
     "/local-aow-assets/amani-ballista/amani_ballista_normal.dds",
     "/local-aow-assets/amani-ballista/amani_ballista_orm.dds",
 }
+MANIFOLD_WASM_PATH = re.compile(r"^/dist/clients/manifold\.[0-9a-f]+\.wasm$")
+TEXTURE_FAMILY_NAME = re.compile(
+    r"^(?P<stem>.+)_(?P<channel>diffuse|normal|orm|emissive)(?P<extension>\.[^.]+)$",
+    re.IGNORECASE,
+)
 
 
 class AoWRequestHandler(SimpleHTTPRequestHandler):
     wc3_root: Path
     _catalog_cache: tuple[Path, float, bytes, str] | None = None
     _catalog_lock = threading.Lock()
+    _asset_name_index: tuple[
+        Path,
+        dict[str, tuple[Path, ...]],
+        dict[str, tuple[Path, ...]],
+    ] | None = None
 
     def end_headers(self) -> None:
         # This is a local development viewer. Never let a browser keep an old
         # shader bundle after it has been rebuilt during troubleshooting.
         request_path = urlsplit(self.path).path
 
-        if request_path in ALLOWED_STATIC_PATHS:
+        if self._is_allowed_static_path(request_path):
             self.send_header("Cache-Control", "no-store")
 
         super().end_headers()
@@ -116,7 +138,7 @@ class AoWRequestHandler(SimpleHTTPRequestHandler):
             self._serve_component_catalog(head_only=False)
         elif request_path == "/assets":
             self._serve_asset(head_only=False)
-        elif request_path in ALLOWED_STATIC_PATHS:
+        elif self._is_allowed_static_path(request_path):
             super().do_GET()
         else:
             self.send_error(HTTPStatus.NOT_FOUND, "Viewer file not found")
@@ -134,7 +156,7 @@ class AoWRequestHandler(SimpleHTTPRequestHandler):
             self._serve_component_catalog(head_only=True)
         elif request_path == "/assets":
             self._serve_asset(head_only=True)
-        elif request_path in ALLOWED_STATIC_PATHS:
+        elif self._is_allowed_static_path(request_path):
             super().do_HEAD()
         else:
             self.send_error(HTTPStatus.NOT_FOUND, "Viewer file not found")
@@ -154,6 +176,10 @@ class AoWRequestHandler(SimpleHTTPRequestHandler):
         port = self.server.server_port
 
         return host in {f"127.0.0.1:{port}", f"localhost:{port}"}
+
+    @staticmethod
+    def _is_allowed_static_path(request_path: str) -> bool:
+        return request_path in ALLOWED_STATIC_PATHS or MANIFOLD_WASM_PATH.fullmatch(request_path) is not None
 
     @staticmethod
     def _display_name(name: str) -> str:
@@ -239,6 +265,8 @@ class AoWRequestHandler(SimpleHTTPRequestHandler):
     def _scan_catalog_tree(self) -> dict[str, object]:
         files_by_directory: dict[tuple[str, ...], list[dict[str, object]]] = {}
         children_by_directory: dict[tuple[str, ...], list[tuple[str, ...]]] = {}
+        asset_paths_by_name: dict[str, set[Path]] = {}
+        prefixed_asset_paths_by_alias: dict[str, set[Path]] = {}
         directories: set[tuple[str, ...]] = set()
         seen_directories = {self.wc3_root.resolve()}
         self._catalog_skipped_symlink_models = 0
@@ -297,9 +325,29 @@ class AoWRequestHandler(SimpleHTTPRequestHandler):
 
                 if record is not None:
                     records.append(record)
+                    resolved_file = file_path.resolve()
+                    folded_name = file_name.casefold()
+                    asset_paths_by_name.setdefault(folded_name, set()).add(resolved_file)
+                    stem, separator, unprefixed_stem = file_path.stem.partition("_")
+
+                    if separator and stem and unprefixed_stem:
+                        alias = f"{unprefixed_stem}{file_path.suffix}".casefold()
+                        prefixed_asset_paths_by_alias.setdefault(alias, set()).add(resolved_file)
 
             records.sort(key=self._record_sort_key)
             files_by_directory[current_key] = records
+
+        self.__class__._asset_name_index = (
+            self.wc3_root,
+            {
+                name: tuple(sorted(paths, key=lambda path: (str(path).casefold(), str(path))))
+                for name, paths in asset_paths_by_name.items()
+            },
+            {
+                name: tuple(sorted(paths, key=lambda path: (str(path).casefold(), str(path))))
+                for name, paths in prefixed_asset_paths_by_alias.items()
+            },
+        )
 
         return {
             "directories": directories,
@@ -530,11 +578,101 @@ class AoWRequestHandler(SimpleHTTPRequestHandler):
         if len(directory) >= 2 and directory[0].casefold() in CATALOG_CONTAINER_DIRECTORIES:
             label = f"{self._display_name(directory[0])} · {self._display_name(directory[1])}"
         elif directory[0].casefold() in {"units", "buildings"}:
-            label = f"Warcraft · {self._display_name(directory[0])}"
+            label = f"Installed loose · {self._display_name(directory[0])} (mixed)"
         else:
             label = self._display_name(directory[0])
 
         return f"catalog:{path}", label, path
+
+    def _base_unit_category(self) -> dict[str, object]:
+        with BASE_UNIT_CATALOG_PATH.open(encoding="utf-8") as source:
+            catalog = json.load(source)
+
+        source_models = catalog.get("models")
+
+        if not isinstance(source_models, list):
+            raise ValueError(f"Invalid base unit catalog: {BASE_UNIT_CATALOG_PATH}")
+
+        grouped: dict[tuple[str, str], list[dict[str, object]]] = {}
+        seen_paths: set[str] = set()
+
+        for source_path in source_models:
+            if not isinstance(source_path, str):
+                raise ValueError(f"Invalid base unit path in {BASE_UNIT_CATALOG_PATH}")
+
+            normalized_path = source_path.replace("\\", "/").strip("/")
+            parts = PurePosixPath(normalized_path).parts
+            canonical_path = normalized_path.casefold()
+
+            if (
+                len(parts) < 4
+                or parts[0].casefold() != "units"
+                or PurePosixPath(normalized_path).suffix.casefold() != ".mdx"
+                or any(part in {"", ".", ".."} or ":" in part for part in parts)
+                or canonical_path in seen_paths
+            ):
+                raise ValueError(f"Invalid or duplicate base unit path: {source_path}")
+
+            seen_paths.add(canonical_path)
+            race_id = parts[1].casefold()
+            component_id = parts[2].casefold()
+            record = {
+                "name": parts[-1],
+                "path": normalized_path,
+                "url": (
+                    "https://www.hiveworkshop.com/casc-contents"
+                    f"?path={quote(normalized_path, safe='/')}&reforged=true&hd=true"
+                ),
+                "type": "model",
+                "format": "mdx",
+                "portrait": "portrait" in PurePosixPath(normalized_path).stem.casefold(),
+                "size": 0,
+                "mtimeMs": 0,
+            }
+            grouped.setdefault((race_id, component_id), []).append(record)
+
+        races: list[dict[str, object]] = []
+
+        for race_id in sorted({key[0] for key in grouped}):
+            components: list[dict[str, object]] = []
+
+            for grouped_race, component_id in sorted(grouped):
+                if grouped_race != race_id:
+                    continue
+
+                models = sorted(grouped[(grouped_race, component_id)], key=self._record_sort_key)
+                component_directory = ("units", grouped_race, component_id)
+                components.append(
+                    {
+                        "id": component_id,
+                        "label": self._display_name(component_id).title(),
+                        "path": self._directory_string(component_directory),
+                        "scope": "casc-model-folder",
+                        "primaryModel": self._primary_model_path(models, component_id),
+                        "models": models,
+                        "assets": models,
+                        "modelCount": len(models),
+                        "textureCount": 0,
+                    }
+                )
+
+            races.append(
+                {
+                    "id": race_id,
+                    "label": BASE_UNIT_GROUP_LABELS.get(race_id, self._display_name(race_id).title()),
+                    "path": f"units/{race_id}",
+                    "components": components,
+                }
+            )
+
+        return {
+            "id": "base-units",
+            "label": "Base Warcraft III · Units",
+            "path": "war3.w3mod/units",
+            "source": "Warcraft III CASC",
+            "warcraftVersion": catalog.get("warcraftVersion"),
+            "races": races,
+        }
 
     def _general_categories(
         self,
@@ -632,15 +770,18 @@ class AoWRequestHandler(SimpleHTTPRequestHandler):
         subtree_model_counts = self._subtree_model_counts(index)
         consumed_models: set[str] = set()
         categories = [
-            self._legacy_category(
-                category_id,
-                category_label,
-                category_parts,
-                index,
-                subtree_model_counts,
-                consumed_models,
-            )
-            for category_id, category_label, category_parts in LEGACY_CATALOG_CATEGORIES
+            self._base_unit_category(),
+            *[
+                self._legacy_category(
+                    category_id,
+                    category_label,
+                    category_parts,
+                    index,
+                    subtree_model_counts,
+                    consumed_models,
+                )
+                for category_id, category_label, category_parts in LEGACY_CATALOG_CATEGORIES
+            ],
         ]
         categories.extend(self._general_categories(index, subtree_model_counts, consumed_models))
 
@@ -806,7 +947,7 @@ class AoWRequestHandler(SimpleHTTPRequestHandler):
 
         return None
 
-    def _resolve_asset(self, requested_path: str) -> Path | None:
+    def _resolve_asset_exact(self, requested_path: str) -> Path | None:
         normalized = requested_path.replace("\\", "/").strip("/")
         parts = PurePosixPath(normalized).parts
 
@@ -866,15 +1007,167 @@ class AoWRequestHandler(SimpleHTTPRequestHandler):
 
         return resolved
 
+    def _asset_name_maps(self) -> tuple[dict[str, tuple[Path, ...]], dict[str, tuple[Path, ...]]]:
+        cached = self.__class__._asset_name_index
+
+        if cached is None or cached[0] != self.wc3_root:
+            # Catalog-backed loads normally populate this index before a model
+            # can be selected. Keep direct /assets requests correct as well.
+            with self._catalog_lock:
+                cached = self.__class__._asset_name_index
+
+                if cached is None or cached[0] != self.wc3_root:
+                    self._scan_catalog_tree()
+                    cached = self.__class__._asset_name_index
+
+        if cached is None:
+            return {}, {}
+
+        return cached[1], cached[2]
+
+    @staticmethod
+    def _files_are_identical(first: Path, second: Path) -> bool:
+        try:
+            if first.stat().st_size != second.stat().st_size:
+                return False
+
+            first_hash = hashlib.sha256()
+            second_hash = hashlib.sha256()
+
+            with first.open("rb") as first_source, second.open("rb") as second_source:
+                while True:
+                    first_chunk = first_source.read(1024 * 1024)
+                    second_chunk = second_source.read(1024 * 1024)
+
+                    if first_chunk != second_chunk:
+                        return False
+
+                    if not first_chunk:
+                        break
+
+                    first_hash.update(first_chunk)
+                    second_hash.update(second_chunk)
+
+            return first_hash.digest() == second_hash.digest()
+        except OSError:
+            return False
+
+    @staticmethod
+    def _safe_logical_path(path: str) -> PurePosixPath | None:
+        normalized = path.replace("\\", "/").strip("/")
+        logical_path = PurePosixPath(normalized)
+
+        if not logical_path.parts or any(
+            part in {"", ".", ".."} or ":" in part
+            for part in logical_path.parts
+        ):
+            return None
+
+        return logical_path
+
+    def _matching_texture_family_asset(
+        self,
+        requested_path: PurePosixPath,
+        search_directories: list[PurePosixPath],
+    ) -> Path | None:
+        family = TEXTURE_FAMILY_NAME.fullmatch(requested_path.name)
+
+        if family is None:
+            return None
+
+        assets_by_name, prefixed_assets_by_alias = self._asset_name_maps()
+        folded_name = requested_path.name.casefold()
+        candidates = set(assets_by_name.get(folded_name, ()))
+        candidates.update(prefixed_assets_by_alias.get(folded_name, ()))
+        proven_candidates: set[Path] = set()
+        requested_stem = family.group("stem")
+        requested_channel = family.group("channel").casefold()
+        extension = family.group("extension")
+        companion_channels = ("normal", "orm", "diffuse", "emissive")
+
+        for candidate in candidates:
+            candidate_name = candidate.name
+
+            if not candidate_name.casefold().endswith(folded_name):
+                continue
+
+            candidate_prefix = candidate_name[:-len(requested_path.name)]
+
+            for directory in search_directories:
+                for channel in companion_channels:
+                    if channel == requested_channel:
+                        continue
+
+                    companion_name = f"{requested_stem}_{channel}{extension}"
+                    requested_companion = self._resolve_asset_exact(str(directory / companion_name))
+
+                    if requested_companion is None:
+                        continue
+
+                    candidate_relative_directory = candidate.parent.relative_to(self.wc3_root)
+                    candidate_companion_name = f"{candidate_prefix}{companion_name}"
+                    candidate_companion = self._resolve_asset_exact(
+                        str(PurePosixPath(*candidate_relative_directory.parts) / candidate_companion_name)
+                    )
+
+                    if candidate_companion is not None and self._files_are_identical(
+                        requested_companion,
+                        candidate_companion,
+                    ):
+                        proven_candidates.add(candidate)
+                        break
+
+                if candidate in proven_candidates:
+                    break
+
+        if len(proven_candidates) == 1:
+            return proven_candidates.pop()
+
+        return None
+
+    def _resolve_asset(self, requested_path: str, relative_to: str = "") -> Path | None:
+        resolved = self._resolve_asset_exact(requested_path)
+
+        if resolved is not None or not relative_to:
+            return resolved
+
+        requested = self._safe_logical_path(requested_path)
+        model = self._safe_logical_path(relative_to)
+
+        if requested is None or model is None:
+            return None
+
+        model_directory = model.parent
+        relative_candidates = [model_directory / requested.name]
+
+        if len(requested.parts) == 1:
+            relative_candidates.insert(0, model_directory / requested)
+
+        for candidate in relative_candidates:
+            resolved = self._resolve_asset_exact(str(candidate))
+
+            if resolved is not None:
+                return resolved
+
+        search_directories = []
+
+        for directory in (model_directory, requested.parent):
+            if directory not in search_directories:
+                search_directories.append(directory)
+
+        return self._matching_texture_family_asset(requested, search_directories)
+
     def _serve_asset(self, head_only: bool) -> None:
         query = parse_qs(urlsplit(self.path).query)
         requested_values = query.get("path", [])
+        relative_values = query.get("relativeTo", [])
 
-        if len(requested_values) != 1:
+        if len(requested_values) != 1 or len(relative_values) > 1:
             self.send_error(HTTPStatus.BAD_REQUEST, "Exactly one asset path is required")
             return
 
-        asset_path = self._resolve_asset(requested_values[0])
+        relative_to = relative_values[0] if relative_values else ""
+        asset_path = self._resolve_asset(requested_values[0], relative_to)
 
         if asset_path is None:
             self.send_error(HTTPStatus.NOT_FOUND, "Loose Warcraft asset not found")
@@ -887,6 +1180,10 @@ class AoWRequestHandler(SimpleHTTPRequestHandler):
         self.send_header("Content-Type", content_type)
         self.send_header("Content-Length", str(stat.st_size))
         self.send_header("X-Warcraft-Asset-Format", asset_path.suffix.casefold().removeprefix("."))
+        self.send_header(
+            "X-Warcraft-Asset-Path",
+            quote(asset_path.relative_to(self.wc3_root).as_posix(), safe="/"),
+        )
         self.send_header("Cache-Control", "no-cache")
         self.end_headers()
 
@@ -895,13 +1192,74 @@ class AoWRequestHandler(SimpleHTTPRequestHandler):
                 shutil.copyfileobj(source, self.wfile)
 
 
+def discover_wc3_root(search_root: Path | None = None) -> Path | None:
+    configured = os.environ.get(WARCRAFT_ROOT_ENVIRONMENT_VARIABLE)
+
+    if configured:
+        return Path(configured)
+
+    search_root = (search_root or Path.home()).resolve()
+    candidates: list[Path] = []
+    maximum_depth = 10
+
+    for current_root, directory_names, _ in os.walk(search_root, followlinks=False):
+        current_path = Path(current_root)
+
+        try:
+            depth = len(current_path.relative_to(search_root).parts)
+        except ValueError:
+            directory_names[:] = []
+            continue
+
+        if depth >= maximum_depth:
+            directory_names[:] = []
+
+        safe_directories = []
+
+        for directory_name in directory_names:
+            child = current_path / directory_name
+
+            if child.is_symlink():
+                continue
+
+            if directory_name.casefold() == "_retail_" and current_path.name.casefold() == "warcraft iii":
+                candidates.append(child)
+                continue
+
+            safe_directories.append(directory_name)
+
+        directory_names[:] = safe_directories
+
+    unique_candidates = sorted(
+        {candidate.resolve() for candidate in candidates if candidate.is_dir()},
+        key=lambda path: (str(path).casefold(), str(path)),
+    )
+
+    return unique_candidates[0] if len(unique_candidates) == 1 else None
+
+
 def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--port", type=int, default=8765)
-    parser.add_argument("--wc3-root", type=Path, default=DEFAULT_WC3_ROOT)
+    parser.add_argument(
+        "--wc3-root",
+        type=Path,
+        help=(
+            "Warcraft III _retail_ directory. Defaults to WARCRAFT_III_ROOT or "
+            "the single installation discovered below the current user's home directory."
+        ),
+    )
     args = parser.parse_args()
 
-    wc3_root = args.wc3_root.resolve(strict=True)
+    configured_root = args.wc3_root or discover_wc3_root()
+
+    if configured_root is None:
+        parser.error(
+            "Could not uniquely discover the Warcraft III _retail_ directory; "
+            f"set {WARCRAFT_ROOT_ENVIRONMENT_VARIABLE} or pass --wc3-root"
+        )
+
+    wc3_root = configured_root.resolve(strict=True)
 
     if not wc3_root.is_dir():
         parser.error(f"Warcraft root is not a directory: {wc3_root}")

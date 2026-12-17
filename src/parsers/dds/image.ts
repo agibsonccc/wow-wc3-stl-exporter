@@ -87,15 +87,22 @@ export class DdsImage {
     this.height = height;
 
     for (let i = 0; i < mipmaps; i++) {
-      const size = Math.max(4, width) / 4 * Math.max(4, height) / 4 * blockSize;
+      // BC formats store whole 4x4 blocks even when an authored mip dimension
+      // is not a multiple of four. Some community textures are also NPOT, so
+      // halving must use integer DDS dimensions rather than fractional values.
+      const size = Math.ceil(width / 4) * Math.ceil(height / 4) * blockSize;
+
+      if (offset + size > bytes.byteLength) {
+        throw new Error(`Truncated DDS mipmap ${i}: expected ${size} bytes`);
+      }
 
       this.mipmapWidths[i] = width;
       this.mipmapHeights[i] = height;
       this.mipmapDatas[i] = bytes.subarray(offset, offset + size);
 
       offset += size;
-      width = Math.max(width / 2, 1);
-      height = Math.max(height / 2, 1);
+      width = Math.max(Math.floor(width / 2), 1);
+      height = Math.max(Math.floor(height / 2), 1);
     }
   }
 

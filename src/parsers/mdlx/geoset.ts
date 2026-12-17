@@ -36,7 +36,9 @@ export default class Geoset {
    * Every 8 consecutive elements describe the following:
    *    [B0, B1, B2, B3, W0, W1, W2, W3]
    * Where:
-   *     Bn is a bone index.
+   *     Bn selects a Groups/Matrices palette entry whose first matrix is the
+   *     model-global bone object ID. Identity palettes make it look like a
+   *     direct bone index in many older models.
    *     Wn is a weight, which can be normalized with Wn/255.
    *
    * @since 900

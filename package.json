@@ -8,6 +8,7 @@
     "build": "webpack --mode=production",
     "dev": "webpack -w --mode=development",
     "serve": "webpack serve",
+    "test:stl": "tsc && node --experimental-strip-types --test tests/stlsmoothing.test.mjs tests/base-smoothing.test.cjs tests/stllocalthickness.test.cjs tests/stldetail-coverage.test.cjs tests/stlattachments.test.cjs tests/mdlx-hd-skin.test.cjs tests/stlexportqueue.test.cjs",
     "prepublishOnly": "node clean.js && tsc && webpack --mode=production --env=umd"
   },
   "repository": {
@@ -23,6 +24,7 @@
   "dependencies": {
     "fengari": "^0.1.4",
     "gl-matrix": "3.3.0",
+    "manifold-3d": "^3.5.1",
     "pako": "^2.0.3",
     "tga-js": "^1.1.1"
   },

@@ -4,7 +4,7 @@ import War3Map from "../../../src/parsers/w3x/map";
 import Component from "../../shared/component";
 import Toggle from "../../shared/components/toggle";
 import { createElement, hideElement, showElement } from "../../shared/domutils";
-import { findLocalAsset, localOrHiveFallback } from "../../shared/localorhive";
+import { findLocalAsset, hiveAssetUrl, localOrHiveFallback } from "../../shared/localorhive";
 import { getAllFileEntries, readFile, readEntry } from "../../shared/utils";
 import Test from "../test";
 import AoWBrowser from "./aowbrowser";
@@ -49,6 +49,7 @@ function addUniquePath(map, path, asset) {
 }
 
 function createCatalogPathSolver(component, model) {
+  const cascOnly = component.scope === 'casc-model-folder';
   let fullPaths = new Map();
   let suffixes = new Map();
   let imageStems = new Map();
@@ -98,6 +99,10 @@ function createCatalogPathSolver(component, model) {
   }
 
   return async (src, params) => {
+    if (cascOnly) {
+      return hiveAssetUrl(src.toLowerCase(), params);
+    }
+
     let path = normalizeCatalogPath(src);
     let asset = fullPaths.get(path);
 
@@ -106,7 +111,7 @@ function createCatalogPathSolver(component, model) {
     }
 
     if (path.includes('/')) {
-      let localAsset = await findLocalAsset(src, params);
+      let localAsset = await findLocalAsset(src, params, model.path);
 
       if (localAsset) {
         return localAsset;
@@ -125,7 +130,7 @@ function createCatalogPathSolver(component, model) {
       return urlWithParams(asset.url, params);
     }
 
-    return localOrHiveFallback(src, params);
+    return localOrHiveFallback(src, params, model.path);
   };
 }
 
@@ -174,9 +179,11 @@ export default class SanityTester extends Component {
     this.mdl = createElement({ className: 'mdl hidden', container: viewerLoggerMdlBody });
 
     // Viewer/Logger and MDL toggler
-    new Toggle('View in MDL', 'View in 3D', (e) => {
+    this.mdlToggle = new Toggle('View in MDL', 'View in 3D', (e) => {
       if (e.clicked) {
         viewerLoggerMdlH1.textContent = 'MDL View';
+
+        this.ensureMdl(this.visibleTest);
 
         hideElement(viewerLogger);
         showElement(this.mdl);
@@ -248,10 +255,6 @@ export default class SanityTester extends Component {
 
     if (test.results) {
       this.resultsBody.appendChild(test.results.container);
-    }
-
-    if (test.mdl) {
-      this.mdl.appendChild(test.mdl.container);
     }
 
     test.loadPromise = this.viewer.load(test).catch((e) => {
@@ -344,12 +347,31 @@ export default class SanityTester extends Component {
       }
 
       this.visibleTest = test;
+
+      if (this.mdlToggle.clicked) {
+        this.ensureMdl(test);
+      }
+
       this.filterResults();
 
       test.show();
 
       this.viewer.render(test);
     }
+  }
+
+  ensureMdl(test) {
+    if (!test) {
+      return null;
+    }
+
+    const mdl = test.ensureMdl();
+
+    if (mdl && !mdl.container.parentNode) {
+      this.mdl.appendChild(mdl.container);
+    }
+
+    return mdl;
   }
 
   loadMap(name, buffer) {

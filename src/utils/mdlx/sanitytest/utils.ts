@@ -23,6 +23,7 @@ import EventObject from '../../../parsers/mdlx/eventobject';
 import Camera from '../../../parsers/mdlx/camera';
 import CollisionShape from '../../../parsers/mdlx/collisionshape';
 import FaceEffect from '../../../parsers/mdlx/faceeffect';
+import { buildHdSkinBonePalette, resolveHdSkinBoneIndex } from '../hdskin';
 import SanityTestData from './data';
 import testTracks from './tracks';
 import { SanityTestNode } from './data';
@@ -301,12 +302,8 @@ export function getTextureIds(layer: Layer): number[] {
   return [layer.textureId];
 }
 
-function testVertexSkinning(data: SanityTestData, vertex: number, bone: number, isHd: boolean): void {
+function testVertexSkinning(data: SanityTestData, vertex: number, bone: number): void {
   const object = data.objects[bone];
-
-  if (isHd) {
-    data.assertError(isBetween(bone, 0, 255), `Vertex ${vertex}: References bone ${bone} but there can only be 256 bones in an HD model`);
-  }
 
   if (object) {
     if (!(object instanceof Bone)) {
@@ -330,32 +327,33 @@ export function testGeosetSkinning(data: SanityTestData, geoset: Geoset): void {
     data.assertWarning(geoset.vertexGroups.length === 0, 'This geoset has both skin/weights and vertex groups');
 
     const skin = geoset.skin;
+    const bonePalette = buildHdSkinBonePalette(geoset);
 
     for (let i = 0, l = skin.length / 8; i < l; i++) {
       const offset = i * 8;
-      const bone0 = skin[offset];
-      const bone1 = skin[offset + 1];
-      const bone2 = skin[offset + 2];
-      const bone3 = skin[offset + 3];
+      const bone0 = resolveHdSkinBoneIndex(bonePalette, skin[offset]);
+      const bone1 = resolveHdSkinBoneIndex(bonePalette, skin[offset + 1]);
+      const bone2 = resolveHdSkinBoneIndex(bonePalette, skin[offset + 2]);
+      const bone3 = resolveHdSkinBoneIndex(bonePalette, skin[offset + 3]);
       const weight0 = skin[offset + 4];
       const weight1 = skin[offset + 5];
       const weight2 = skin[offset + 6];
       const weight3 = skin[offset + 7];
 
       if (weight0 > 0) {
-        testVertexSkinning(data, i, bone0, true);
+        testVertexSkinning(data, i, bone0);
       }
 
       if (weight1 > 0) {
-        testVertexSkinning(data, i, bone1, true);
+        testVertexSkinning(data, i, bone1);
       }
 
       if (weight2 > 0) {
-        testVertexSkinning(data, i, bone2, true);
+        testVertexSkinning(data, i, bone2);
       }
 
       if (weight3 > 0) {
-        testVertexSkinning(data, i, bone3, true);
+        testVertexSkinning(data, i, bone3);
       }
 
       const weight = weight0 + weight1 + weight2 + weight3;
@@ -385,7 +383,7 @@ export function testGeosetSkinning(data: SanityTestData, geoset: Geoset): void {
 
         if (slice) {
           for (const bone of slice) {
-            testVertexSkinning(data, i, bone, false);
+            testVertexSkinning(data, i, bone);
           }
         } else {
           const vertexGroup = vertexGroups[i];

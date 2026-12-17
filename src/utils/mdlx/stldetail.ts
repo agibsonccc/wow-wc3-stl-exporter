@@ -40,6 +40,11 @@ export interface StlDetailManifest {
 }
 
 export interface StlScalarMap {
+  /** Number of texels adjacent to a printable/non-printable coverage transition. */
+  coverageEdgePixels?: number;
+  /** Alpha range retained so fully opaque masks can be skipped cheaply. */
+  coverageMaximum?: number;
+  coverageMinimum?: number;
   /** Number of normal-confirmed diffuse edge texels fused into this map. */
   guidedEdgePixels?: number;
   height: number;
@@ -57,6 +62,11 @@ export interface StlScalarMap {
   width: number;
   wrapS: boolean;
   wrapT: boolean;
+}
+
+export interface StlCoverageImportance {
+  edgePixels: number;
+  importancePixels: Uint8Array;
 }
 
 export interface StlSurfaceGuide {
@@ -1372,6 +1382,72 @@ function orientNormalRelief(
 }
 
 /**
+ * Estimate whether fine normal variation forms a printable directional
+ * structure. Sign-invariant structure tensors treat the two slopes of a fur,
+ * rope, or fold ridge as the same direction, while pore-scale and compression
+ * noise with rapidly changing directions loses coherence in the neighborhood.
+ */
+function normalDirectionalDetailConfidence(
+  normalXY: Uint8Array,
+  width: number,
+  height: number,
+  normalYSign: 1 | -1,
+  wrapS: boolean,
+  wrapT: boolean,
+): Float32Array {
+  const pixelCount = width * height;
+  const xx = new Float32Array(pixelCount);
+  const yy = new Float32Array(pixelCount);
+  const xy = new Float32Array(pixelCount);
+
+  for (let index = 0; index < pixelCount; index++) {
+    const nx = normalXY[index * 2] / 255 * 2 - 1;
+    const ny = (normalXY[index * 2 + 1] / 255 * 2 - 1) * normalYSign;
+
+    xx[index] = nx * nx;
+    yy[index] = ny * ny;
+    xy[index] = nx * ny;
+  }
+
+  const broadXx = gaussianBlur(xx, width, height, 3, wrapS, wrapT);
+  const broadYy = gaussianBlur(yy, width, height, 3, wrapS, wrapT);
+  const broadXy = gaussianBlur(xy, width, height, 3, wrapS, wrapT);
+  const regionalXx = gaussianBlur(xx, width, height, 11, wrapS, wrapT);
+  const regionalYy = gaussianBlur(yy, width, height, 11, wrapS, wrapT);
+  const regionalXy = gaussianBlur(xy, width, height, 11, wrapS, wrapT);
+  const confidence = new Float32Array(pixelCount);
+
+  for (let index = 0; index < pixelCount; index++) {
+    const energy = broadXx[index] + broadYy[index];
+
+    if (energy <= 1e-6) continue;
+
+    const localCoherence = Math.min(1, Math.hypot(
+      broadXx[index] - broadYy[index],
+      broadXy[index] * 2,
+    ) / energy);
+    const regionalEnergy = regionalXx[index] + regionalYy[index];
+    const regionalCoherence = regionalEnergy > 1e-6
+      ? Math.min(1, Math.hypot(
+        regionalXx[index] - regionalYy[index],
+        regionalXy[index] * 2,
+      ) / regionalEnergy)
+      : 0;
+    const localT = Math.max(0, Math.min(1, (localCoherence - 0.35) / 0.5));
+    const regionalT = Math.max(0, Math.min(1, (regionalCoherence - 0.35) / 0.5));
+    const localConfidence = localT * localT * (3 - 2 * localT);
+    const regionalConfidence = regionalT * regionalT * (3 - 2 * regionalT);
+
+    // Long fibers and folds remain coherent at both scales. Short scratches,
+    // pores, and clustered hard-surface grain may align locally, but their
+    // direction changes across the regional neighborhood and is attenuated.
+    confidence[index] = Math.sqrt(localConfidence * regionalConfidence);
+  }
+
+  return confidence;
+}
+
+/**
  * Reinforce normal-derived local relief only along diffuse boundaries that the
  * normal map independently confirms. Color supplies neither height nor sign.
  */
@@ -1516,14 +1592,30 @@ export function fuseStlSurfaceGuideSigned(
 
   const support = gaussianBlur(edgeFloats, width, height, 1.25, relief.wrapS, relief.wrapT);
   const broadHeight = gaussianBlur(relief.pixels, width, height, 2, relief.wrapS, relief.wrapT);
+  const directionalConfidence = normalDirectionalDetailConfidence(
+    normalXY,
+    width,
+    height,
+    normalYSign,
+    relief.wrapS,
+    relief.wrapT,
+  );
   const pixels = new Float32Array(pixelCount);
   const importancePixels = new Uint8Array(pixelCount);
 
   for (let index = 0; index < pixelCount; index++) {
     const localNormalDetail = relief.pixels[index] - broadHeight[index];
-    const addition = Math.max(-0.25, Math.min(0.25, support[index] * localNormalDetail * 1.5));
+    const guideConfidence = Math.max(support[index], confirmed.edges[index]);
+    const structuredConfidence = Math.max(directionalConfidence[index], guideConfidence);
+    // Broad anatomy always remains. Fine unstructured variation is reduced to
+    // 20%, while persistent or diffuse-confirmed strands, folds, stitching,
+    // and rope ridges retain their full depth and a small bounded emphasis.
+    const fineGain = Math.min(1.25, 0.2 + structuredConfidence * 0.8
+      + guideConfidence * 0.25);
 
-    pixels[index] = Math.max(-1, Math.min(1, relief.pixels[index] + addition));
+    pixels[index] = erodedValid[index]
+      ? Math.max(-1, Math.min(1, broadHeight[index] + localNormalDetail * fineGain))
+      : relief.pixels[index];
     importancePixels[index] = Math.round(Math.max(support[index], confirmed.edges[index]) * 255);
   }
 
@@ -1733,6 +1825,60 @@ export function fuseStlSurfaceGuide(
   };
 }
 
+/**
+ * Locate the printable silhouette in a decoded alpha map. Both sides of each
+ * transition are marked because bilinear sampling places the actual threshold
+ * between texel centers. The adaptive STL tessellator can then spend its
+ * triangle budget at cutout edges instead of uniformly across opaque artwork.
+ */
+export function buildStlCoverageImportance(
+  pixels: Float32Array,
+  width: number,
+  height: number,
+  wrapS: boolean,
+  wrapT: boolean,
+  threshold = 0.75,
+): StlCoverageImportance {
+  const importancePixels = new Uint8Array(Math.max(0, width * height));
+
+  if (width <= 0 || height <= 0 || pixels.length !== width * height) {
+    return { edgePixels: 0, importancePixels };
+  }
+
+  const markTransition = (first: number, second: number): void => {
+    if ((pixels[first] >= threshold) !== (pixels[second] >= threshold)) {
+      importancePixels[first] = 255;
+      importancePixels[second] = 255;
+    }
+  };
+
+  for (let y = 0; y < height; y++) {
+    for (let x = 0; x < width; x++) {
+      const index = y * width + x;
+
+      if (x + 1 < width) {
+        markTransition(index, index + 1);
+      } else if (wrapS && width > 1) {
+        markTransition(index, y * width);
+      }
+
+      if (y + 1 < height) {
+        markTransition(index, index + width);
+      } else if (wrapT && height > 1) {
+        markTransition(index, x);
+      }
+    }
+  }
+
+  let edgePixels = 0;
+
+  for (const importance of importancePixels) {
+    if (importance !== 0) edgePixels += 1;
+  }
+
+  return { edgePixels, importancePixels };
+}
+
 /** Decode only the coverage/alpha channel used by a Transparent material. */
 export function decodeDdsCoverage(
   buffer: ArrayBuffer | Uint8Array,
@@ -1747,19 +1893,33 @@ export function decodeDdsCoverage(
   const { data, width, height } = image.getMipmap(level);
   const channels = image.format === FOURCC_ATI2 ? 2 : 4;
   const pixels = new Float32Array(width * height);
+  let coverageMinimum = 1;
+  let coverageMaximum = 0;
 
   for (let pixel = 0; pixel < pixels.length; pixel++) {
-    pixels[pixel] = channels === 4 ? data[pixel * channels + 3] / 255 : 1;
+    const coverage = channels === 4 ? data[pixel * channels + 3] / 255 : 1;
+
+    pixels[pixel] = coverage;
+    coverageMinimum = Math.min(coverageMinimum, coverage);
+    coverageMaximum = Math.max(coverageMaximum, coverage);
   }
 
+  const wrapS = Boolean(wrapMode & WrapMode.WrapWidth);
+  const wrapT = Boolean(wrapMode & WrapMode.WrapHeight);
+  const importance = buildStlCoverageImportance(pixels, width, height, wrapS, wrapT);
+
   return {
+    coverageEdgePixels: importance.edgePixels,
+    coverageMaximum,
+    coverageMinimum,
     height,
+    importancePixels: importance.edgePixels > 0 ? importance.importancePixels : undefined,
     pixels,
     sourceHeight: image.height,
     sourceWidth: image.width,
     width,
-    wrapS: Boolean(wrapMode & WrapMode.WrapWidth),
-    wrapT: Boolean(wrapMode & WrapMode.WrapHeight),
+    wrapS,
+    wrapT,
   };
 }
 

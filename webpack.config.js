@@ -19,6 +19,7 @@ module.exports = (env, argv) => {
       'mdlx': { import: './clients/mdlx/index.js', filename: 'clients/mdlx.min.js' },
       'rebuild': { import: './clients/rebuild/index.js', filename: 'clients/rebuild.min.js' },
       'sanitytest': { import: './clients/sanitytest/index.js', filename: 'clients/sanitytest.min.js' },
+      'sanitytest-stl-worker': { import: './clients/sanitytest/workers/stlexportworker.js', filename: 'clients/sanitytest-stl-worker.min.js' },
       'tests': { import: './clients/tests/index.js', filename: 'clients/tests.min.js' },
       'weu': { import: './clients/weu/index.js', filename: 'clients/weu.min.js' },
       'mdlxoptimizer': { import: './clients/mdlxoptimizer/index.ts', filename: 'clients/mdlxoptimizer.min.js' },
@@ -27,8 +28,14 @@ module.exports = (env, argv) => {
 
   return {
     entry,
+    output: {
+      publicPath: '/dist/',
+    },
     plugins: [
       new webpack.BannerPlugin(fs.readFileSync('LICENSE', 'utf8')),
+      // manifold-3d contains a runtime-gated Node loader. Browser workers
+      // never execute it, but webpack still needs the node: import excluded.
+      new webpack.IgnorePlugin({ resourceRegExp: /^node:module$/ }),
       // Note: this is needed to compile fengari for the web.
       new webpack.DefinePlugin({
         'process.env.FENGARICONF': 'void 0',
@@ -41,10 +48,15 @@ module.exports = (env, argv) => {
     module: {
       rules: [
         {
+          test: /\.wasm$/,
+          type: 'asset/resource',
+          generator: { filename: 'clients/[name].[contenthash][ext]' },
+        },
+        {
           test: /\.ts$/,
           exclude: /node_modules/,
           loader: 'ts-loader',
-          options: { compilerOptions: { module: 'esnext', declaration: false } }
+          options: { compilerOptions: { module: 'esnext', declaration: false, rootDir: '.' } }
         },
       ],
     },

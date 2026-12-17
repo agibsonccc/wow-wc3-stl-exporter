@@ -1,4 +1,5 @@
 import MdlxGeoset from '../../../parsers/mdlx/geoset';
+import { buildHdSkinBonePalette, resolveHdSkinBoneIndex } from '../../../utils/mdlx/hdskin';
 import MdxModel from './model';
 import Geoset from './geoset';
 import { SkinningType, Batch } from './batch';
@@ -139,6 +140,37 @@ export function generateTangents(geoset: MdlxGeoset): Float32Array {
   return tangents;
 }
 
+/**
+ * Resolve compact Reforged SKIN palette indices before uploading them. Models
+ * with more than 255 bones need 16-bit global IDs; scaling 8-bit weights by
+ * 257 preserves their exact normalized value when WebGL reads them as
+ * normalized unsigned shorts (w * 257 / 65535 === w / 255).
+ */
+export function buildHdSkinData(
+  geoset: MdlxGeoset,
+  wideBones: boolean,
+): Uint8Array | Uint16Array {
+  const source = geoset.skin;
+  const vertices = Math.floor(geoset.vertices.length / 3);
+  const skin = wideBones ? new Uint16Array(vertices * 8) : new Uint8Array(vertices * 8);
+  const palette = buildHdSkinBonePalette(geoset);
+  const weightScale = wideBones ? 257 : 1;
+
+  for (let vertex = 0; vertex < vertices; vertex++) {
+    const offset = vertex * 8;
+
+    for (let influence = 0; influence < 4; influence++) {
+      skin[offset + influence] = resolveHdSkinBoneIndex(
+        palette,
+        source[offset + influence] || 0,
+      );
+      skin[offset + 4 + influence] = (source[offset + 4 + influence] || 0) * weightScale;
+    }
+  }
+
+  return skin;
+}
+
 export default function setupGeosets(model: MdxModel, geosets: MdlxGeoset[]): void {
   if (geosets.length > 0) {
     const gl = model.viewer.gl;
@@ -241,7 +273,7 @@ export default function setupGeosets(model: MdxModel, geosets: MdlxGeoset[]): vo
         const skinType = skinTypes[i];
 
         if (skinType === SkinningType.Skin) {
-          skin = geoset.skin;
+          skin = buildHdSkinData(geoset, SkinTypedArray === Uint16Array);
         } else {
           const matrixIndices = geoset.matrixIndices;
           const vertexGroups = geoset.vertexGroups;

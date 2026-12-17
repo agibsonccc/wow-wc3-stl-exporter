@@ -10,6 +10,34 @@ import mdlxSanityTest from '../../../src/utils/mdlx/sanitytest/sanitytest';
 import blpSanityTest from '../../../src/utils/blp/sanitytest';
 import ddsSanityTest from '../../../src/utils/dds/sanitytest';
 
+const MAX_RENDERED_RESULTS_PER_TYPE = 500;
+const LIMITED_RESULT_TYPES = ['error', 'severe', 'warning', 'unused'];
+
+function createRenderBudget() {
+  const remaining = {};
+  const omitted = {};
+
+  for (const type of LIMITED_RESULT_TYPES) {
+    remaining[type] = MAX_RENDERED_RESULTS_PER_TYPE;
+    omitted[type] = 0;
+  }
+
+  return { remaining, omitted };
+}
+
+function createResultNode(node, parentElement, budget) {
+  if (budget && Object.prototype.hasOwnProperty.call(budget.remaining, node.type)) {
+    if (budget.remaining[node.type] === 0) {
+      budget.omitted[node.type] += 1;
+      return null;
+    }
+
+    budget.remaining[node.type] -= 1;
+  }
+
+  return new TestResultsNode(node, parentElement, budget);
+}
+
 export default class TestResults extends Component {
   constructor(parser) {
     super();
@@ -72,12 +100,30 @@ export default class TestResults extends Component {
       results = {};
     }
 
+    const renderBudget = createRenderBudget();
+
     if (results.nodes && results.nodes.length) {
       for (let node of results.nodes) {
-        this.nodes.push(new TestResultsNode(node, container));
+        const resultNode = createResultNode(node, container, renderBudget);
+
+        if (resultNode) {
+          this.nodes.push(resultNode);
+        }
       }
     } else {
       this.nodes.push(new TestResultsNode({ type: 'bold', message: 'Passed' }, container));
+    }
+
+    for (const type of LIMITED_RESULT_TYPES) {
+      const count = renderBudget.omitted[type];
+
+      if (count) {
+        const label = type === 'unused' ? 'unused results' : `${type} results`;
+        this.nodes.push(new TestResultsNode({
+          type,
+          message: `${count} additional ${label} omitted from display`,
+        }, container));
+      }
     }
 
     this.results = results;
@@ -153,7 +199,7 @@ export default class TestResults extends Component {
 }
 
 class TestResultsNode extends Component {
-  constructor(node, parentElement) {
+  constructor(node, parentElement, budget) {
     super();
 
     let className = '';
@@ -187,11 +233,19 @@ class TestResultsNode extends Component {
         let container = createElement({ className: 'indent', container: this.container });
 
         if (node.uses === 0) {
-          this.nodes.push(new TestResultsNode({ type: 'unused', message: 'Not used' }, container));
+          const unusedNode = createResultNode({ type: 'unused', message: 'Not used' }, container, budget);
+
+          if (unusedNode) {
+            this.nodes.push(unusedNode);
+          }
         }
 
         for (let child of node.nodes) {
-          this.nodes.push(new TestResultsNode(child, container));
+          const childNode = createResultNode(child, container, budget);
+
+          if (childNode) {
+            this.nodes.push(childNode);
+          }
         }
       }
     }

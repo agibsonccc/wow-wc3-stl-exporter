@@ -97,6 +97,15 @@ export class LayerTexture {
   }
 }
 
+const hdTextureAttribs: [string, number][] = [
+  ['TextureID', 0],
+  ['NormalTextureID', 1],
+  ['ORMTextureID', 2],
+  ['EmissiveTextureID', 3],
+  ['TeamColorTextureID', 4],
+  ['ReflectionsTextureID', 5],
+];
+
 /**
  * A layer.
  */
@@ -138,6 +147,18 @@ export default class Layer extends AnimatedObject {
    * @since 1100
    */
   textures: LayerTexture[] = [];
+
+  setTextureSlot(type: number, id: number): void {
+    let texture = this.textures.find((texture) => texture.type === type);
+
+    if (!texture) {
+      texture = new LayerTexture();
+      texture.type = type;
+      this.textures.push(texture);
+    }
+
+    texture.id = id;
+  }
 
   readMdx(stream: BinaryStream, version: number): void {
     const start = stream.index;
@@ -221,8 +242,20 @@ export default class Layer extends AnimatedObject {
         this.flags |= Flags.NoDepthSet;
       } else if (token === 'Unlit') {
         this.flags |= Flags.Unlit;
+      } else if (token === 'ShaderTypeId') {
+        this.shaderTypeId = stream.readInt();
       } else if (token === 'static TextureID') {
         this.textureId = stream.readInt();
+      } else if (token === 'static NormalTextureID') {
+        this.setTextureSlot(1, stream.readInt());
+      } else if (token === 'static ORMTextureID') {
+        this.setTextureSlot(2, stream.readInt());
+      } else if (token === 'static EmissiveTextureID') {
+        this.setTextureSlot(3, stream.readInt());
+      } else if (token === 'static TeamColorTextureID') {
+        this.setTextureSlot(4, stream.readInt());
+      } else if (token === 'static ReflectionsTextureID') {
+        this.setTextureSlot(5, stream.readInt());
       } else if (token === 'TextureID') {
         this.readAnimation(stream, 'KMTF');
       } else if (token === 'TVertexAnimId') {
@@ -253,6 +286,15 @@ export default class Layer extends AnimatedObject {
         throw new Error(`Unknown token in Layer: "${token}"`);
       }
     }
+
+    // Text MDL stores the HD diffuse id under the legacy TextureID name.
+    // Once another HD slot (or ShaderTypeId) establishes that this is a merged
+    // Reforged layer, mirror that id into slot zero for the v1100+ render path.
+    if ((this.shaderTypeId !== 0 || this.textures.length > 0) && this.textureId !== -1) {
+      this.setTextureSlot(0, this.textureId);
+    }
+
+    this.textures.sort((a, b) => a.type - b.type);
   }
 
   writeMdl(stream: TokenStream, version: number): void {
@@ -290,7 +332,20 @@ export default class Layer extends AnimatedObject {
       }
     }
 
-    if (!this.writeAnimation(stream, 'KMTF')) {
+    const usesHdTextureSlots = version > 1000 && (this.shaderTypeId !== 0 || this.textures.length > 0);
+
+    if (usesHdTextureSlots) {
+      stream.writeNumberAttrib('ShaderTypeId', this.shaderTypeId);
+
+      for (const [attrib, type] of hdTextureAttribs) {
+        const texture = this.textures.find((texture) => texture.type === type);
+        const id = texture ? texture.id : (type === 0 ? this.textureId : -1);
+
+        if (id !== -1) {
+          stream.writeNumberAttrib(`static ${attrib}`, id);
+        }
+      }
+    } else if (!this.writeAnimation(stream, 'KMTF')) {
       stream.writeNumberAttrib('static TextureID', this.textureId);
     }
 

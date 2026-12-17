@@ -266,7 +266,11 @@ export function testAttachments(data: SanityTestData): void {
     }
   }
 
-  if (!foundOrigin) {
+  // Attachment-free doodads and visual effects have nowhere for an Origin
+  // reference to participate, so reporting every one as a broken unit creates
+  // a false-positive flood. If a model does define attachment points, retain
+  // the original unit-model check and require Origin among them.
+  if (attachments.length > 0 && !foundOrigin) {
     data.addWarning('Missing the Origin attachment point');
   }
 }

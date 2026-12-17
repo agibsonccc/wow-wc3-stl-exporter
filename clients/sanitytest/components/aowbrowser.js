@@ -70,7 +70,7 @@ export default class AoWBrowser extends Component {
 
     const browserId = `aow-browser-${++nextBrowserId}`;
 
-    createElement({ tagName: 'h2', className: 'aow-browser-title', textContent: 'Installed Warcraft III models', container: this.container });
+    createElement({ tagName: 'h2', className: 'aow-browser-title', textContent: 'Warcraft III models', container: this.container });
 
     const controls = createElement({ className: 'aow-browser-controls', container: this.container });
     let control = createElement({ className: 'aow-browser-control aow-browser-search-control', container: controls });
@@ -125,7 +125,7 @@ export default class AoWBrowser extends Component {
       tagName: 'button',
       className: 'aow-browser-refresh',
       textContent: 'Refresh',
-      title: 'Scan the entire installed Warcraft III root for models again.',
+      title: 'Refresh the base-game catalog and scan installed loose models again.',
       onclick: () => this.refresh(),
       container: controls,
     });
@@ -140,7 +140,7 @@ export default class AoWBrowser extends Component {
     this.errorElement.hidden = true;
 
     this.resultsElement = createElement({ className: 'aow-browser-results', container: this.container });
-    this.resultsElement.setAttribute('aria-label', 'Installed Warcraft III models');
+    this.resultsElement.setAttribute('aria-label', 'Warcraft III models');
 
     this.setControlsDisabled(true);
     this.refresh();
@@ -182,7 +182,7 @@ export default class AoWBrowser extends Component {
     this.setBusy(true);
     this.setControlsDisabled(true);
     this.setError('');
-    this.setStatus('Discovering installed Warcraft III models…');
+    this.setStatus('Loading the Warcraft III model catalog…');
 
     try {
       const options = { headers: { Accept: 'application/json' } };
@@ -223,8 +223,8 @@ export default class AoWBrowser extends Component {
       this.catalog = null;
       this.modelButtons.clear();
       this.resultsElement.textContent = '';
-      this.setStatus('Installed model catalog unavailable.');
-      this.setError(`Could not discover the installed Warcraft III models: ${error instanceof Error ? error.message : error}`);
+      this.setStatus('Warcraft III model catalog unavailable.');
+      this.setError(`Could not load the Warcraft III model catalog: ${error instanceof Error ? error.message : error}`);
     } finally {
       if (token === this.fetchToken) {
         this.setBusy(false);

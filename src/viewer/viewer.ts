@@ -117,6 +117,7 @@ export default class ModelViewer extends EventEmitter {
   debugRenderMode = DebugRenderMode.None;
 
   directLoadId = 0;
+  promiseId = 0;
 
   constructor(canvas: HTMLCanvasElement, options?: WebGLContextAttributes) {
     super();
@@ -223,6 +224,16 @@ export default class ModelViewer extends EventEmitter {
     let finalSrc: unknown;
     let fetchUrl = '';
     let promise;
+    let releasePathSolver: (() => void) | undefined;
+
+    const releasePathSolverBlocker = (): void => {
+      if (releasePathSolver) {
+        const release = releasePathSolver;
+
+        releasePathSolver = undefined;
+        release();
+      }
+    };
 
     // Run the path solver if there is one.
     if (pathSolver) {
@@ -243,11 +254,28 @@ export default class ModelViewer extends EventEmitter {
 
     // Allow path solvers to return promises.
     if (finalSrc instanceof Promise) {
-      finalSrc = await finalSrc;
+      // Keep the viewer non-idle while an asynchronous resolver checks local
+      // assets or chooses a fallback URL. Without this blocker,
+      // whenAllLoaded() can resolve before the resulting fetch is registered.
+      releasePathSolver = this.promise();
+
+      try {
+        finalSrc = await finalSrc;
+      } catch (e) {
+        releasePathSolverBlocker();
+        this.emit('error', { viewer: this, error: `Path solver failed`, src, reason: e, pathSolver, solverParams });
+        return;
+      }
+    }
+
+    if (!finalSrc) {
+      releasePathSolverBlocker();
+      return;
     }
 
     // Give path solvers the option to inject resources.
     if (finalSrc instanceof Resource) {
+      releasePathSolverBlocker();
       return finalSrc;
     }
 
@@ -258,12 +286,14 @@ export default class ModelViewer extends EventEmitter {
       // Check the promise cache and return a promise if one exists.
       promise = this.promiseMap.get(fetchUrl);
       if (promise) {
+        releasePathSolverBlocker();
         return promise;
       }
 
       // Check the fetch cache and return a resource if one exists.
       const resource = this.resourceMap.get(fetchUrl);
       if (resource) {
+        releasePathSolverBlocker();
         return resource;
       }
 
@@ -343,6 +373,11 @@ export default class ModelViewer extends EventEmitter {
       });
 
     this.promiseMap.set(fetchUrl, promise);
+
+    // Register the actual fetch/direct-load promise before releasing the path
+    // solver blocker, avoiding a false idle transition between the two.
+    releasePathSolverBlocker();
+
     this.emit('loadstart', { viewer: this, fetchUrl, promise });
 
     return promise;
@@ -465,7 +500,7 @@ export default class ModelViewer extends EventEmitter {
    */
   promise(): () => void {
     const promise = Promise.resolve(undefined);
-    const key = `${performance.now()}`;
+    const key = `__PENDING_${this.promiseId++}`;
 
     this.promiseMap.set(key, promise);
 

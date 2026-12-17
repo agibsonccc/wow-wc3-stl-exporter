@@ -2,6 +2,10 @@ import { DdsImage, FOURCC_DXT1, FOURCC_DXT3, FOURCC_DXT5, FOURCC_ATI2 } from '..
 import { HandlerResourceData } from '../../handlerresource';
 import Texture from '../../texture';
 
+function isPowerOfTwo(value: number): boolean {
+  return value > 0 && (value & (value - 1)) === 0;
+}
+
 /**
  * A DDS texture handler.
  */
@@ -48,6 +52,11 @@ export default class DdsTexture extends Texture {
     gl.bindTexture(gl.TEXTURE_2D, id);
 
     const mipmaps = image.mipmaps();
+    const powerOfTwo = isPowerOfTwo(this.width) && isPowerOfTwo(this.height);
+    // WebGL 1 cannot portably sample compressed NPOT mip chains. Decode the
+    // base level instead; normalized UVs retain the authored atlas layout.
+    const uploadCompressed = internalFormat !== 0 && powerOfTwo;
+    const uploadedMipmaps = powerOfTwo ? mipmaps : 1;
 
     // DXT1 and ATI2 pixels are two bytes.
     // This generally doesn't matter, however, when having 1x2 or 2x1 mipmaps, it does.
@@ -56,12 +65,12 @@ export default class DdsTexture extends Texture {
       gl.pixelStorei(gl.UNPACK_ALIGNMENT, 2);
     }
 
-    for (let i = 0; i < mipmaps; i++) {
+    for (let i = 0; i < uploadedMipmaps; i++) {
       // Let the GPU handle the compressed data if it supports it.
       // Otherwise, decode the data on the client.
-      const { width, height, data } = image.getMipmap(i, internalFormat !== 0);
+      const { width, height, data } = image.getMipmap(i, uploadCompressed);
 
-      if (internalFormat) {
+      if (uploadCompressed) {
         gl.compressedTexImage2D(gl.TEXTURE_2D, i, internalFormat, width, height, 0, data);
       } else if (format === FOURCC_DXT1) {
         gl.texImage2D(gl.TEXTURE_2D, i, gl.RGBA, width, height, 0, gl.RGBA, gl.UNSIGNED_BYTE, data);
@@ -79,7 +88,19 @@ export default class DdsTexture extends Texture {
 
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
 
-    if (mipmaps > 1) {
+    if (!powerOfTwo) {
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    }
+
+    // A mipmapped minification filter makes the whole texture incomplete in
+    // WebGL when even one level is missing. Some Warcraft textures deliberately
+    // stop at 1x2 (for example, a 1024x2048 atlas with 11 levels instead of the
+    // complete 12), which otherwise causes every sample to silently return
+    // black. Use the authored mip chain only when it reaches 1x1.
+    const fullMipmapCount = Math.floor(Math.log2(Math.max(this.width, this.height))) + 1;
+
+    if (powerOfTwo && mipmaps === fullMipmapCount) {
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
     } else {
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
